@@ -5,9 +5,11 @@ import secrets
 import threading
 import uuid
 from typing import TypedDict
-from fastapi import FastAPI, Header, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request, Security
+from fastapi.security import HTTPBearer
 from pydantic import BaseModel, Field, field_validator
 from langgraph.graph import StateGraph, START, END
+from scripts.ingest import personal_db_connection
 
 log = logging.getLogger("instructor_poc")
 
@@ -172,9 +174,26 @@ def retrieve(s: State):
     hybrid = data_mode() == "hybrid"
     rpc = hybrid_rpc() if hybrid else retrieval_rpc()
     sent = {}
+
+    if os.getenv("DB_SCHEMA") and (hybrid or rpc != "poc_match_chunks"):
+        raise ValueError("개인 DB 실습은 legacy poc_match_chunks만 지원합니다")
+
     embedder = OpenAIEmbeddings(model="text-embedding-3-small", request_timeout=LIVE_TIMEOUT_EMBED_S, max_retries=0,
                                 check_embedding_ctx_length=False,
                                 http_client=counted_client(sent, "embedding", LIVE_TIMEOUT_EMBED_S))
+    if os.getenv("DB_SCHEMA"):
+        from psycopg import sql
+        from psycopg.rows import dict_row
+
+        vector = embedder.embed_query(s["question"])
+        with personal_db_connection() as conn:
+            with conn.cursor(row_factory=dict_row) as cur:
+                query = sql.SQL("SELECT id, source, page, content, similarity FROM {}(%s::extensions.vector, %s)").format(
+                    sql.Identifier(os.environ["DB_SCHEMA"], rpc)
+                )
+                cur.execute(query, (str(vector), 4))
+                rows = cur.fetchall()
+        return {"evidence": rows, "usage": {"embedding_calls": 1, "llm_calls": 0, "http_requests": dict(sent)}}
     db = create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"],
                        options=SyncClientOptions(postgrest_client_retry=False, postgrest_client_timeout=LIVE_TIMEOUT_DB_S,
                                                  httpx_client=counted_client(sent, "db", LIVE_TIMEOUT_DB_S)))
@@ -256,8 +275,8 @@ graph = g.compile()
 def health():
     return {"status":"ok","mode":"instructor-poc"}
 
-@app.post("/api/query")
-def query(body: Query, authorization: str = Header(default="")):
+@app.post("/api/query", dependencies=[Security(HTTPBearer(auto_error=False))])
+def query(body: Query, authorization: str = Header(default="", include_in_schema=False)):
     if body.live:
         token = os.getenv("POC_TOKEN", "")
         if os.getenv("LIVE_ENABLED") != "1" or not token or not secrets.compare_digest(authorization, "Bearer " + token):

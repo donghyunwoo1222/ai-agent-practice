@@ -269,11 +269,35 @@ function App() {
   }
 
   return (
-    <main style={{ maxWidth: 720, margin: '40px auto', padding: 24, fontFamily: 'system-ui' }}>
-      <h1>산업안전 AI — 강사용 PoC</h1>
+    <main className="safety-app">
+      <style>{`
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #f2f5f4; color: #182e2b; font-family: "Malgun Gothic", system-ui, sans-serif; }
+        .safety-app { max-width: 920px; margin: 0 auto; padding: 56px 24px 80px; }
+        .safety-app h1 { margin: 0; color: #153d36; font-size: clamp(30px, 5vw, 44px); letter-spacing: -0.04em; }
+        .safety-app > p { margin: 14px 0 32px; color: #526862; line-height: 1.6; }
+        .safety-app h2 { color: #234c43; font-size: 20px; letter-spacing: -0.025em; }
+        .safety-app textarea { display: block; width: 100%; min-height: 112px; padding: 16px; border: 1px solid #bdcdc6; border-radius: 10px; background: #fff; color: #1b302c; font: inherit; line-height: 1.6; resize: vertical; }
+        .safety-app textarea:focus, .safety-app input:focus, .safety-app button:focus-visible { outline: 3px solid #9dcfc0; outline-offset: 2px; }
+        .safety-app input[type=password], .safety-app input[type=text] { min-height: 44px; padding: 10px 12px; border: 1px solid #bdcdc6; border-radius: 8px; font: inherit; }
+        .safety-app input[type=checkbox] { accent-color: #176950; width: 17px; height: 17px; vertical-align: middle; }
+        .safety-app button { min-height: 44px; padding: 10px 20px; border: 1px solid #176950; border-radius: 8px; background: #176950; color: white; font: inherit; font-weight: 700; cursor: pointer; }
+        .safety-app button:hover:not(:disabled) { background: #10533e; }
+        .safety-app button:disabled { border-color: #d5ded9; background: #e5ebe8; color: #667b73; cursor: not-allowed; }
+        .query-form, .query-result { padding: 24px; border: 1px solid #dbe6df; border-radius: 14px; background: #fff; }
+        .query-form label { color: #405a50; }
+        .query-form > button { min-width: 110px; }
+        .query-result { margin-top: 16px; }
+        .query-result h2 { margin-top: 24px; }
+        .query-result pre { overflow-x: auto; padding: 18px; border-radius: 8px; background: #f3f7f5; color: #31443c; line-height: 1.6; overflow-wrap: anywhere; }
+        .query-result li { margin: 6px 0; }
+        .safety-app > section { line-height: 1.6; }
+        @media (max-width: 600px) { .safety-app { padding: 32px 16px 56px; } .query-form, .query-result { padding: 18px; } }
+      `}</style>
+      <h1>나의 산업안전 AI</h1>
       <p>교육용 파일럿 · 현장 안전 판단을 대체하지 않습니다.</p>
-      <form onSubmit={ask}>
-        <textarea required maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} style={{ width: '100%' }} />
+      <form className="query-form" onSubmit={ask}>
+        <textarea aria-label="산업안전 질문" placeholder="산업안전에 대해 궁금한 점을 입력하세요" required maxLength={1000} value={question} onChange={(e) => setQuestion(e.target.value)} style={{ width: '100%' }} />
         <p>
           <label>
             <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} /> LIVE (승인된 환경만)
@@ -283,7 +307,7 @@ function App() {
         <button disabled={busy}>{busy ? '실행 중' : '질문'}</button>
       </form>
       {result && (
-        <section>
+        <section className="query-result">
           <p id="status" role="status" data-kind={result.kind} data-http-status={result.status ?? ''}
              style={{ fontWeight: 600, color: result.ok ? '#14532d' : '#991b1b' }}>
             {statusLine(result)}
@@ -297,6 +321,20 @@ function App() {
               ))}
             </p>
           )}
+          <section aria-label="검색 후보 근거">
+            <h2>검색 후보 근거</h2>
+            {Array.isArray(result.body?.sources) && result.body.sources.length > 0 ? (
+              <ul>
+                {result.body.sources.map((source, index) => (
+                  <li key={source.id ?? index}>
+                    {source.source ?? '출처 미확인'} · 페이지 {source.page ?? '미확인'}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>표시할 검색 후보가 없습니다.</p>
+            )}
+          </section>
           {result.body !== null && <pre id="body" style={{ whiteSpace: 'pre-wrap' }}>{JSON.stringify(result.body, null, 2)}</pre>}
         </section>
       )}
