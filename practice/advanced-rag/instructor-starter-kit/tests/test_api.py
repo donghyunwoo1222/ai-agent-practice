@@ -1,6 +1,12 @@
 from fastapi.testclient import TestClient
 from api.index import app
 client=TestClient(app)
+def test_query_openapi_bearer_security():
+    schema = client.get('/openapi.json').json()
+    operation = schema['paths']['/api/query']['post']
+    assert {'HTTPBearer': []} in operation['security']
+    assert schema['components']['securitySchemes']['HTTPBearer']['scheme'] == 'bearer'
+    assert not any(p['name'].lower() == 'authorization' for p in operation.get('parameters', []))
 def test_health():
     assert client.get("/api/health").status_code==200
 def test_mock_routes():

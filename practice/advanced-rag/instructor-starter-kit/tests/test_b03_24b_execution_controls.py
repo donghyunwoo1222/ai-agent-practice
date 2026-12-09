@@ -28,6 +28,8 @@ DB_KEY = _fake_token('{"alg":"none"}', '{"role":"test"}', "unsigned")
 
 @pytest.fixture(autouse=True)
 def offline(monkeypatch):
+    import dotenv
+
     def refuse(*a, **k):
         raise AssertionError("real network access attempted")
     monkeypatch.setattr(socket.socket, "connect", refuse)
@@ -35,6 +37,8 @@ def offline(monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", OPENAI_KEY)
     monkeypatch.setenv("SUPABASE_URL", "https://db.test")
     monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", DB_KEY)
+    monkeypatch.delenv("DB_SCHEMA", raising=False)
+    monkeypatch.setattr(dotenv, "load_dotenv", lambda *args, **kwargs: False)
     for k in ("OPENAI_BASE_URL", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID", "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("LANGSMITH_TRACING", "false")

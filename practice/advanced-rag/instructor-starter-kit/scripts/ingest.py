@@ -84,6 +84,62 @@ def default_db(*, client=None):
     options = SyncClientOptions(postgrest_client_retry=False, postgrest_client_timeout=HTTP_TIMEOUT_S, httpx_client=client)
     return create_client(os.environ["SUPABASE_URL"], os.environ["SUPABASE_SERVICE_ROLE_KEY"], options=options)
 
+def personal_db_connection():
+    import psycopg
+
+    conn = psycopg.connect(
+        host=os.environ["DB_HOST"],
+        port=int(os.environ["DB_PORT"]),
+        dbname=os.environ["DB_NAME"],
+        user=os.environ["DB_USER"],
+        password=os.environ["DB_PASSWORD"],
+        sslmode=os.environ["DB_SSLMODE"],
+        connect_timeout=10,
+    )
+
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT current_user, current_schema()")
+            db_user, db_schema = cur.fetchone()
+
+            if db_user != os.environ["DB_USER"].split(".")[0]:
+                raise ValueError("DB account mismatch")
+            if db_schema != os.environ["DB_SCHEMA"]:
+                raise ValueError("DB schema mismatch")
+
+        return conn
+    except Exception:
+        conn.close()
+        raise
+
+def store_personal_chunks(rows):
+    from psycopg import sql
+
+    table = sql.Identifier(os.environ["DB_SCHEMA"], "poc_chunks")
+    query = sql.SQL("""
+        INSERT INTO {} (id, source, page, content, embedding)
+        VALUES (%s, %s, %s, %s, %s::extensions.vector)
+        ON CONFLICT (id) DO UPDATE SET
+            source = EXCLUDED.source,
+            page = EXCLUDED.page,
+            content = EXCLUDED.content,
+            embedding = EXCLUDED.embedding
+    """).format(table)
+
+    values = [
+        (
+            row["id"],
+            row["source"],
+            row["page"],
+            row["content"],
+            str(row["embedding"]),
+        )
+        for row in rows
+    ]
+
+    with personal_db_connection() as conn:
+        with conn.cursor() as cur:
+            cur.executemany(query, values)
 
 @dataclass
 class RunReport:
@@ -149,11 +205,15 @@ def run(pdf: Path, *, approved: bool, dry_run: bool = False, strategy: str = "au
         dim = embedding_dim if embedding_dim is not None else EMBEDDING_DIM
     else:
         model, dim = embedder_factory(), embedding_dim
-    if db_factory is default_db:
+    if db_factory is default_db and os.getenv("DB_SCHEMA"):
+        store = store_personal_chunks
+    elif db_factory is default_db:
         db = default_db(client=http_client(db_counter, http_transport))
         rep.db_http_requests = 0
+        store = lambda batch: db.table("poc_chunks").upsert(batch).execute()
     else:
         db = db_factory()
+        store = lambda batch: db.table("poc_chunks").upsert(batch).execute()
 
     def counts():
         if rep.embedding_http_requests is not None:
@@ -162,7 +222,7 @@ def run(pdf: Path, *, approved: bool, dry_run: bool = False, strategy: str = "au
             rep.db_http_requests = db_counter.requests
 
     code = embed_and_store(rows, model.embed_documents,                     # 9-10
-                           lambda batch: db.table("poc_chunks").upsert(batch).execute(),
+                           store,
                            dim=dim, progress=rep, batch=BATCH, on_error=counts)
     if code:
         return code, rep

@@ -40,7 +40,7 @@ def offline(monkeypatch):
     monkeypatch.setenv("LIVE_ENABLED", "1")
     monkeypatch.setenv("POC_TOKEN", TOKEN)
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
-    for k in ("CHAT_MAX_TOKENS", "LIVE_MAX_REQUESTS", "OPENAI_BASE_URL", "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY"):
+    for k in ("CHAT_MAX_TOKENS", "LIVE_MAX_REQUESTS", "OPENAI_BASE_URL", "LANGSMITH_API_KEY", "LANGCHAIN_API_KEY", "DB_SCHEMA"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setattr(poc, "_live_admitted", 0)
 
